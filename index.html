@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Real-time OCR Translator</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            text-align: center;
+            background-color: #f0f2f5;
+            padding: 20px;
+        }
+
+        #container {
+            position: relative;
+            width: 640px; /* Adjust as needed */
+            margin: 20px auto;
+        }
+
+        #video {
+            width: 100%;
+            height: auto;
+        }
+
+        #overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none; /* Allows clicks to pass through to the video */
+        }
+
+        #text-output {
+            margin-top: 20px;
+            text-align: left;
+        }
+
+        #text-output p {
+            font-size: 1.2em;
+            color: #333;
+        }
+    </style>
+    <script src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js'></script>
+</head>
+<body>
+    <h1>Real-time OCR Translator</h1>
+    <div id="container">
+        <video id="video" autoplay playsinline></video>
+        <canvas id="overlay"></canvas>
+    </div>
+
+    <div id="text-output">
+        <h3>Texto Detectado y Traducido:</h3>
+        <p id="detected-text"></p>
+        <p id="translated-text"></p>
+    </div>
+
+    <script>
+        const video = document.getElementById('video');
+        const overlay = document.getElementById('overlay');
+        const overlayContext = overlay.getContext('2d');
+        const detectedTextElem = document.getElementById('detected-text');
+        const translatedTextElem = document.getElementById('translated-text');
+
+        async function startCamera() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+                video.srcObject = stream;
+                video.onloadedmetadata = () => {
+                    video.width = video.videoWidth;
+                    video.height = video.videoHeight;
+                    overlay.width = video.videoWidth;
+                    overlay.height = video.videoHeight;
+                };
+            } catch (err) {
+                console.error("Error accessing camera:", err);
+            }
+        }
+
+        async function translateText(text) {
+            const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=es&dt=t&q=${encodeURI(text)}`;
+            try {
+                const response = await fetch(url);
+                const data = await response.json();
+                if (data && data[0] && data[0][0]) {
+                    let translated = '';
+                    data[0].forEach(part => {
+                        if (part[0]) {
+                            translated += part[0];
+                        }
+                    });
+                    return translated;
+                }
+                return 'No se pudo traducir.';
+            } catch (error) {
+                console.error('Error en la traducción:', error);
+                return 'Error de traducción.';
+            }
+        }
+
+        async function performOCR() {
+            // 1. Capture frame from video
+            const canvas = document.createElement('canvas');
+            canvas.width = video.width;
+            canvas.height = video.height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(video, 0, 0, video.width, video.height);
+
+            // 2. Perform OCR with Tesseract
+            try {
+                const { data: { text } } = await Tesseract.recognize(
+                    canvas.toDataURL(),
+                    'spa+eng',
+                    {
+                        logger: m => console.log(m),
+                        tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzÁÉÍÓÚáéíóúÑñ0123456789.,:;!?()[]{}<>@#%&+-=*/\\\'" \n'
+                    }
+                );
+
+                // 3. Clear overlay canvas
+                overlayContext.clearRect(0, 0, overlay.width, overlay.height);
+
+                // 4. Translate the entire detected text
+                const translatedText = await translateText(text);
+
+                // 5. Display the detected and translated text
+                detectedTextElem.textContent = "Detectado: " + text;
+                translatedTextElem.textContent = "Traducido: " + translatedText;
+
+            } catch (error) {
+                console.error("OCR error:", error);
+            }
+        }
+
+        // Start camera and OCR loop
+        startCamera();
+        setInterval(performOCR, 2000); // Adjust interval as needed
+    </script>
+</body>
+</html>
